@@ -16,7 +16,7 @@ public sealed class VercelOpenApiHttpClient : IVercelOpenApiHttpClient
 {
     private readonly IHttpClientCache _httpClientCache;
     private readonly IConfiguration _config;
-    private string? _cacheKey;
+    private readonly string _cacheKey = CreateCacheKey();
 
     private static readonly Uri _prodBaseAddress = new("https://api.vercel.com/");
 
@@ -28,7 +28,7 @@ public sealed class VercelOpenApiHttpClient : IVercelOpenApiHttpClient
 
     public ValueTask<HttpClient> Get(CancellationToken cancellationToken = default)
     {
-        return _httpClientCache.Get(Volatile.Read(ref _cacheKey) ?? InitializeCacheKey(), _config, static config =>
+        return _httpClientCache.Get(_cacheKey, _config, static config =>
         {
             string? baseUrl = config["Vercel:ClientBaseUrl"];
             string accessToken = config["Vercel:AccessToken"] ?? config.GetStringStrict("Vercel:ApiKey");
@@ -47,22 +47,20 @@ public sealed class VercelOpenApiHttpClient : IVercelOpenApiHttpClient
         }, cancellationToken);
     }
 
-    private string InitializeCacheKey()
+    private static string CreateCacheKey()
     {
         Span<byte> bytes = stackalloc byte[16];
         Guid.NewGuid().TryWriteBytes(bytes);
-        string key = System.Buffers.Text.Base64Url.EncodeToString(bytes);
-        return Interlocked.CompareExchange(ref _cacheKey, key, null) ?? key;
+        return System.Buffers.Text.Base64Url.EncodeToString(bytes);
     }
 
     public void Dispose()
     {
-        if (Volatile.Read(ref _cacheKey) is { } key)
-            _httpClientCache.RemoveSync(key);
+        _httpClientCache.RemoveSync(_cacheKey);
     }
 
     public ValueTask DisposeAsync()
     {
-        return Volatile.Read(ref _cacheKey) is { } key ? _httpClientCache.Remove(key) : default;
+        return _httpClientCache.Remove(_cacheKey);
     }
 }
